@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-11-28
+
 ### Added
 
 - After a wake-up, the Wake tab says Waking… beside the device, then Awake once it answers at the address a scan last saw it at, or No answer after three minutes. It checks that one address every 3 seconds.
@@ -73,7 +75,8 @@ All notable changes are listed here. The format follows
 
 - The first release: a device scan with makers and open ports, Wake-on-LAN, and Settings to sort the devices (address, name or maker) and turn the port check off.
 
-[Unreleased]: https://github.com/zakijss/MiniRadar/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/zakijss/MiniRadar/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/zakijss/MiniRadar/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/zakijss/MiniRadar/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/zakijss/MiniRadar/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/zakijss/MiniRadar/compare/v1.0.2...v1.1.0
