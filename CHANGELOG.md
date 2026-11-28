@@ -12,7 +12,7 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
-- MiniDeck 1.3.1 and golang.org/x/net 0.63.0.
+- MiniDeck 1.3.2 and golang.org/x/net 0.63.0.
 - A device saved without a name is listed under its MAC address.
 - The device page and the Add a device row no longer repeat or cut their text.
 - The Wake tab updates its "Seen 3 h ago" times while it stays open.
