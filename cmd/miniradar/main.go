@@ -32,13 +32,20 @@ type app struct {
 	wake    bool          // which tab: Devices or Wake
 	hostL   ui.List
 	wakeL   ui.List
-	selIP   netip.Addr // keeps the same device selected as the list grows
+	selIP   netip.Addr   // keeps the same device selected as the list grows
+	shown   []netip.Addr // the device list's rows as last drawn, for presses
 	devices []Device
 	note    string // a one-off message in the subtitle, until the next press
 
 	known    map[string]bool // MACs found before this session, upper case
 	seen     []string        // seen.json
 	recorded *Scan           // the last scan added to seen.json
+
+	// the saved device last woken, and whether it has answered since
+	wakeMAC    string
+	wakeState  string // wakeWaiting, wakeAwake, wakeNoAnswer or ""
+	wakeRes    chan bool
+	wakeCancel context.CancelFunc
 }
 
 func main() {
@@ -59,6 +66,9 @@ func main() {
 	defer func() {
 		if a.cancel != nil {
 			a.cancel()
+		}
+		if a.wakeCancel != nil {
+			a.wakeCancel()
 		}
 	}()
 	a.devices, err = loadDevices(a.dir)
@@ -119,15 +129,10 @@ func (a *app) run() {
 		}
 		// While a scan runs, redraw five times a second (the progress bar,
 		// new devices, Awake on the Wake tab) rather than on every find;
-		// when idle, twice a minute, for the "scanned 3 minutes ago" stamp.
-		changed := a.changed
-		var tick <-chan time.Time
+		// when idle, twice a minute, for the "3 min ago" stamps.
+		changed, tick := a.changed, time.After(30*time.Second)
 		if a.scanning() {
 			changed, tick = nil, time.After(200*time.Millisecond)
-		} else if a.wake {
-			changed = nil
-		} else {
-			tick = time.After(30 * time.Second)
 		}
 		select {
 		case ev, ok := <-a.input:
@@ -154,6 +159,8 @@ func (a *app) run() {
 					a.hostKey(ev)
 				}
 			}
+		case awake := <-a.wakeRes:
+			a.woke(awake)
 		case <-changed:
 		case <-tick:
 		}
@@ -256,8 +263,10 @@ func (a *app) drawHosts() {
 		r.Min.Y += progressH
 	}
 	items := make([]ui.Item, len(hosts))
+	a.shown = a.shown[:0]
 	for i, h := range hosts {
 		items[i] = hostItem(h, a.isNew(h))
+		a.shown = append(a.shown, h.Addr)
 		if h.Addr == a.selIP {
 			a.hostL.Sel = i
 		}
@@ -308,7 +317,7 @@ func (a *app) drawProgress(top int, p Progress) {
 		txt = "Looking up names"
 	}
 	s.Text(r.Min.X+16, r.Min.Y+6, ui.Fit(ui.Small, txt, r.Dx()-32), ui.Small, ui.Text)
-	s.Bar(image.Rect(r.Min.X+16, r.Max.Y-13, r.Max.X-16, r.Max.Y-8), p.Fraction(), ui.Text)
+	s.Bar(image.Rect(r.Min.X+16, r.Max.Y-14, r.Max.X-16, r.Max.Y-8), p.Fraction(), ui.Text)
 }
 
 // card draws a panel with a heading and wrapped text.
@@ -355,20 +364,6 @@ func (a *app) savedName(h Host) Host {
 	return h
 }
 
-// jump moves l to its first (L2) or last (R2) row; it reports whether ev
-// was one of those.
-func jump(l *ui.List, ev ui.Event) bool {
-	switch ev.Button {
-	case ui.L2:
-		l.Sel = 0
-	case ui.R2:
-		l.Sel = max(0, len(l.Items)-1)
-	default:
-		return false
-	}
-	return true
-}
-
 func (a *app) hostKey(ev ui.Event) {
 	switch ev.Button {
 	case ui.X:
@@ -382,12 +377,9 @@ func (a *app) hostKey(ev ui.Event) {
 			a.saveHost(h)
 		}
 	default:
-		if jump(&a.hostL, ev) || a.hostL.Handle(ev) {
-			if it := a.hostL.Selected(); it != nil && a.scan != nil {
-				if hs := a.hosts(); a.hostL.Sel < len(hs) {
-					a.selIP = hs[a.hostL.Sel].Addr
-				}
-			}
+		// the rows as drawn: the scan may have added devices above since
+		if a.hostL.Handle(ev) && a.hostL.Sel < len(a.shown) {
+			a.selIP = a.shown[a.hostL.Sel]
 		}
 	}
 }
@@ -405,8 +397,11 @@ func (a *app) details(addr netip.Addr) {
 			hints = hints[1:]
 		}
 		sub := h.Addr.String()
+		if displayName(h) == sub {
+			sub = ""
+		}
 		if h.Vendor != "" {
-			sub += " · " + h.Vendor
+			sub = strings.TrimPrefix(sub+" · "+h.Vendor, " · ")
 		}
 		top := s.StaticFrame(displayName(h), sub, hints...)
 		l.Items = detailItems(h, p)
@@ -437,9 +432,7 @@ func (a *app) details(addr netip.Addr) {
 					a.saveHost(h)
 				}
 			default:
-				if !jump(&l, ev) {
-					l.Handle(ev)
-				}
+				l.Handle(ev)
 			}
 		case <-changed:
 		case <-tick:
@@ -529,11 +522,16 @@ func (a *app) drawWake() {
 	items := make([]ui.Item, 0, len(a.devices)+1)
 	for _, d := range a.devices {
 		sub := d.MAC
-		if v := vendorOf(d.MAC); v != "" {
-			sub += " · " + v
+		if d.Name == "" { // the MAC is the label already
+			sub = ""
 		}
-		it := ui.Item{Label: d.Name, Sub: sub, Icon: "server"}
+		if v := vendorOf(d.MAC); v != "" {
+			sub = strings.TrimPrefix(sub+" · "+v, " · ")
+		}
+		it := ui.Item{Label: deviceName(d), Sub: sub, Icon: "server"}
 		switch {
+		case a.wakeState != "" && strings.EqualFold(d.MAC, a.wakeMAC):
+			it.Detail = a.wakeState
 		case awake[strings.ToUpper(d.MAC)]:
 			it.Detail = "Awake"
 		case !d.Seen.IsZero():
@@ -541,7 +539,7 @@ func (a *app) drawWake() {
 		}
 		items = append(items, it)
 	}
-	items = append(items, ui.Item{Label: "Add a device", Sub: "By its MAC address, or Y on a scanned one", Icon: "plus", Chevron: true})
+	items = append(items, ui.Item{Label: "Add a device", Sub: "By MAC address, or Y on a scan", Icon: "plus", Chevron: true})
 	a.wakeL.Items = items
 	if a.wakeL.Sel >= len(items) {
 		a.wakeL.Sel = len(items) - 1
@@ -566,9 +564,7 @@ func (a *app) wakeKey(ev ui.Event) {
 			a.editDevice(i, a.devices[i])
 		}
 	default:
-		if !jump(&a.wakeL, ev) {
-			a.wakeL.Handle(ev)
-		}
+		a.wakeL.Handle(ev)
 	}
 }
 
@@ -586,7 +582,17 @@ func (a *app) wakeDevice(d Device) {
 		a.scr.Notice(a.input, "Couldn't send", err.Error()+tryAgain)
 		return
 	}
-	a.note = "Sent " + d.Name + " a wake-up (to " + sub.Broadcast.String() + ")"
+	a.note = "Sent " + deviceName(d) + " a wake-up (to " + sub.Broadcast.String() + ")"
+	a.watchWake(sub, d)
+}
+
+// deviceName is what a saved device is called: its name, or its MAC when
+// it has none.
+func deviceName(d Device) string {
+	if d.Name == "" {
+		return d.MAC
+	}
+	return d.Name
 }
 
 // editDevice adds (i < 0) or edits a saved device; it reports whether it
@@ -609,7 +615,7 @@ func (a *app) editDevice(i int, d Device) bool {
 		nd := Device{Name: strings.TrimSpace(name.Value), MAC: FormatMAC(m), IP: d.IP, Seen: d.Seen}
 		for j, o := range a.devices {
 			if j != i && strings.EqualFold(o.MAC, nd.MAC) {
-				return message("That MAC address is already saved as " + o.Name + ".")
+				return message("That MAC address is already saved as " + deviceName(o) + ".")
 			}
 		}
 		list := slices.Clone(a.devices)

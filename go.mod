@@ -3,8 +3,8 @@ module github.com/zakijss/miniradar
 go 1.27
 
 require (
-	github.com/zakijss/minideck v1.2.0
-	golang.org/x/net v0.62.0
+	github.com/zakijss/minideck v1.3.1
+	golang.org/x/net v0.63.0
 )
 
 require (

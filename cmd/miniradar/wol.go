@@ -1,10 +1,13 @@
 package main
 
 import (
+	"context"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -132,4 +135,77 @@ func saveDevices(dir string, ds []Device) error {
 		return err
 	}
 	return atomicfile.Write(filepath.Join(dir, "devices.json"), append(b, '\n'), 0o644)
+}
+
+// After a wake-up, the device is watched at the address a scan last saw it
+// at: one connection to each of awakePorts every wakeEvery, for at most
+// wakeWait. Accepted or refused, any answer means it is up. Only one
+// address on the Miyoo's own network is ever probed.
+var (
+	awakePorts = []int{22, 80, 445, 3389, 5900}
+	wakeEvery  = 3 * time.Second
+	wakeWait   = 3 * time.Minute
+)
+
+// What the Wake tab says about the device last woken.
+const (
+	wakeWaiting  = "Waking…"
+	wakeAwake    = "Awake"
+	wakeNoAnswer = "No answer"
+)
+
+// wakeCheck probes addr until it answers (true) or ctx ends (false).
+func wakeCheck(ctx context.Context, addr netip.Addr, ports []int, every time.Duration) bool {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		for _, p := range ports {
+			if up, _ := probe(ctx, addr, p, portTimeout); up {
+				return true
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-t.C:
+		}
+	}
+}
+
+// watchWake starts watching d after a wake-up sent on sub, if its last
+// address is known and on that network. Waking another device stops the
+// previous watch.
+func (a *app) watchWake(sub Subnet, d Device) {
+	if a.wakeCancel != nil {
+		a.wakeCancel()
+	}
+	a.wakeMAC, a.wakeState, a.wakeRes, a.wakeCancel = d.MAC, "", nil, nil
+	ip, err := netip.ParseAddr(d.IP)
+	if err != nil || !sub.Net.Contains(ip) || ip == sub.Self {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), wakeWait)
+	res := make(chan bool, 1)
+	a.wakeState, a.wakeRes, a.wakeCancel = wakeWaiting, res, cancel
+	go func() { res <- wakeCheck(ctx, ip, awakePorts, wakeEvery) }()
+}
+
+// woke records the watch's answer; a device that came up is saved as seen.
+func (a *app) woke(awake bool) {
+	a.wakeCancel()
+	a.wakeRes, a.wakeCancel = nil, nil
+	if !awake {
+		a.wakeState = wakeNoAnswer
+		return
+	}
+	a.wakeState = wakeAwake
+	for i, d := range a.devices {
+		if strings.EqualFold(d.MAC, a.wakeMAC) {
+			a.devices[i].Seen = time.Now()
+			if err := saveDevices(a.dir, a.devices); err != nil {
+				log.Printf("devices: %v", err)
+			}
+			return
+		}
+	}
 }

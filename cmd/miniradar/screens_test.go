@@ -65,5 +65,7 @@ func TestScreens(t *testing.T) {
 	})
 	shot("devices-new-saved", &app{known: map[string]bool{"A0:04:60:11:22:33": true}, scan: scan(phaseDone, 0),
 		devices: []Device{{Name: "Gaming PC", MAC: "3C:7C:3F:12:AB:9E"}}}, (*app).drawHosts)
+	shot("wake-waking", &app{wake: true, wakeMAC: "3C:7C:3F:12:AB:9E", wakeState: wakeWaiting,
+		devices: []Device{{Name: "Gaming PC", MAC: "3C:7C:3F:12:AB:9E", Seen: time.Now().Add(-5 * time.Hour)}, {MAC: "00:11:32:AA:BB:CC"}}}, (*app).drawWake)
 	shot("wake", &app{wake: true, scan: scan(phaseDone, 0), devices: []Device{{Name: "Gaming PC", MAC: "3C:7C:3F:12:AB:9E"}, {Name: "NAS", MAC: "B8:27:EB:01:02:03"}}}, (*app).drawWake)
 }

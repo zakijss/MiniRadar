@@ -10,7 +10,7 @@ The devices on your Wi-Fi network, and Wake-on-LAN, from a Miyoo Mini Plus. Part
 
 - Each device's IP and MAC address, maker, name and common open ports, from ordinary connections only.
 - Scans up to 254 addresses, a few hundred probes a second at most, so the Wi-Fi isn't flooded.
-- A list of computers to wake with Wake-on-LAN, added from a scan or by MAC address, each showing when a scan last saw it.
+- A list of computers to wake with Wake-on-LAN, added from a scan or by MAC address, each showing when a scan last saw it and whether it came up after a wake-up.
 
 <p align="center"><img src="docs/desk.jpg" alt="A white Miyoo Mini Plus on a stand scanning the network in MiniRadar, on a granite counter in an airport hall, with a compass beside it" width="100%"></p>
 
@@ -22,7 +22,7 @@ Needs a Miyoo Mini Plus on Onion OS 4.4, with Wi-Fi. Other devices and firmwares
 
 ## Using it
 
-MiniRadar scans the network the Miyoo is on when it opens. **X** scans again, **A** opens a device, **Y** saves it for Wake, **L1**/**R1** switch between Devices and Wake, and **L2**/**R2** jump to the top and bottom of a list. On the Wake tab, **A** wakes a device and **Y** edits it. **START** opens Settings: sort the devices by address, name or maker, or turn the port check off for quicker scans.
+MiniRadar scans the network the Miyoo is on when it opens. **X** scans again, **A** opens a device, **Y** saves it for Wake, **L1**/**R1** switch between Devices and Wake, and **L2**/**R2** jump to the top and bottom of a list. On the Wake tab, **A** wakes a device and **Y** edits it. After a wake-up the device shows Waking…, then Awake when it answers at the address a scan last saw it at (one connection to a few common ports every 3 seconds, for up to three minutes), or No answer. **START** opens Settings: sort the devices by address, name or maker, or turn the port check off for quicker scans.
 
 A saved device is listed under its saved name, and shows Awake on the Wake tab when the last scan found it. A device no scan found before is marked New until you next open the app.
 
