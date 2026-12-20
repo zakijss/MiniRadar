@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -27,30 +29,101 @@ func TestMergeSeen(t *testing.T) {
 	}
 }
 
-// seen.json survives a round trip; nothing is New until a scan has been
-// recorded, and then only devices it didn't find.
-func TestSeenNew(t *testing.T) {
-	dir := t.TempDir()
-	a := &app{dir: dir}
-	old := Host{MAC: "aa:bb:cc:dd:ee:01"}
-	if a.isNew(old) {
-		t.Error("no earlier scans: nothing should be New")
+// scanOf is a finished scan of 192.168.1.0/24 that found macs, the
+// first being the router's.
+func scanOf(macs ...string) (*Scan, Subnet) {
+	sub, _ := newSubnet("wlan0", netip.MustParseAddr("192.168.1.27"), 24, nil)
+	s := NewScan(sub, func() {})
+	for i, m := range macs {
+		addr := netip.AddrFrom4([4]byte{192, 168, 1, byte(i + 1)})
+		s.hosts[addr] = &Host{Addr: addr, MAC: m, Router: i == 0}
 	}
-	if err := saveSeen(dir, []string{"AA:BB:CC:DD:EE:01"}); err != nil {
+	s.prog.Phase = phaseDone
+	return s, sub
+}
+
+// Devices are New only against earlier scans of the same network: home's
+// devices don't count at work, and a network never scanned before has
+// nothing New.
+func TestSeenPerNetwork(t *testing.T) {
+	dir := t.TempDir()
+	home, sub := scanOf("AA:00:00:00:00:01", "AA:00:00:00:00:02")
+	a := &app{dir: dir, sub: sub, scan: home}
+	a.recordSeen()
+	if got := loadSeen(dir); len(got) != 1 || got[0].ID != "router AA:00:00:00:00:01" || len(got[0].MACs) != 2 {
+		t.Fatalf("seen.json %+v", got)
+	}
+
+	// the next session, at work: same subnet, another router
+	work, _ := scanOf("BB:00:00:00:00:01", "BB:00:00:00:00:02")
+	a = &app{dir: dir, sub: sub, scan: work, seen: loadSeen(dir)}
+	a.known = knownMACs(a.seen)
+	if a.isNew(Host{MAC: "BB:00:00:00:00:02"}) {
+		t.Error("a device on a network never scanned before is New")
+	}
+	a.recordSeen()
+
+	// back home: a device found at work only is New there
+	home, _ = scanOf("AA:00:00:00:00:01", "AA:00:00:00:00:02", "BB:00:00:00:00:02")
+	a = &app{dir: dir, sub: sub, scan: home, seen: loadSeen(dir)}
+	a.known = knownMACs(a.seen)
+	if a.isNew(Host{MAC: "aa:00:00:00:00:02"}) {
+		t.Error("a device seen at home before is New")
+	}
+	if !a.isNew(Host{MAC: "BB:00:00:00:00:02"}) {
+		t.Error("a device seen only at work isn't New at home")
+	}
+	if a.isNew(Host{MAC: "CC:00:00:00:00:09", Self: true}) || a.isNew(Host{}) {
+		t.Error("the Miyoo, or a device without a MAC, is New")
+	}
+	a.recordSeen()
+	if got := loadSeen(dir); len(got) != 2 || got[0].ID != "router AA:00:00:00:00:01" {
+		t.Errorf("seen.json %+v", got)
+	}
+}
+
+// An older seen.json, one list for every network, is kept: the first
+// network scanned takes it over, and another network doesn't share it.
+func TestSeenLegacy(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "seen.json"), []byte(`{"macs":["AA:00:00:00:00:01","AA:00:00:00:00:02"]}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	a.known = map[string]bool{}
-	for _, m := range loadSeen(dir) {
-		a.known[m] = true
+	home, sub := scanOf("AA:00:00:00:00:01", "AA:00:00:00:00:03")
+	a := &app{dir: dir, sub: sub, scan: home, seen: loadSeen(dir)}
+	a.known = knownMACs(a.seen)
+	if a.isNew(Host{MAC: "AA:00:00:00:00:02"}) || !a.isNew(Host{MAC: "AA:00:00:00:00:03"}) {
+		t.Error("the old list isn't used for the first network")
 	}
-	if a.isNew(old) {
-		t.Error("a device seen before is New")
+	a.recordSeen()
+	if got := loadSeen(dir); len(got) != 1 || got[0].ID != "router AA:00:00:00:00:01" || len(got[0].MACs) != 3 {
+		t.Errorf("seen.json %+v", got)
 	}
-	if !a.isNew(Host{MAC: "AA:BB:CC:DD:EE:09"}) {
-		t.Error("an unseen device isn't New")
+	// the same session moves to another network
+	a.scan, _ = scanOf("BB:00:00:00:00:01", "BB:00:00:00:00:02")
+	if a.isNew(Host{MAC: "BB:00:00:00:00:02"}) {
+		t.Error("the old list was used for a second network")
 	}
-	if a.isNew(Host{MAC: "AA:BB:CC:DD:EE:09", Self: true}) || a.isNew(Host{}) {
-		t.Error("the Miyoo, or a device without a MAC, is New")
+}
+
+// Without the router's MAC, a network is known by its subnet once the
+// scan has ended; the least recently scanned networks drop off.
+func TestSeenNetID(t *testing.T) {
+	s, sub := scanOf("")
+	a := &app{sub: sub, scan: s}
+	if id := a.netID(); id != "subnet 192.168.1.0/24" {
+		t.Errorf("id %q", id)
+	}
+	s.prog.Phase = phaseFind
+	if id := a.netID(); id != "" {
+		t.Errorf("id %q while the router's MAC may still come", id)
+	}
+	var nets []seenNet
+	for i := range maxNets + 3 {
+		nets = recordNet(nets, fmt.Sprint(i), []string{"AA:00:00:00:00:01"})
+	}
+	if len(nets) != maxNets || nets[0].ID != fmt.Sprint(maxNets+2) {
+		t.Errorf("%d networks, first %q", len(nets), nets[0].ID)
 	}
 }
 

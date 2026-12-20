@@ -24,9 +24,9 @@ Needs a Miyoo Mini Plus on Onion OS 4.4, with Wi-Fi. Other devices and firmwares
 
 MiniRadar scans the network the Miyoo is on when it opens. **X** scans again, **A** opens a device, **Y** saves it for Wake, **L1**/**R1** switch between Devices and Wake, and **L2**/**R2** jump to the top and bottom of a list. On the Wake tab, **A** wakes a device and **Y** edits it. After a wake-up the device shows Waking…, then Awake when it answers at the address a scan last saw it at (one connection to a few common ports every 3 seconds, for up to three minutes), or No answer. **START** opens Settings: sort the devices by address, name or maker, or turn the port check off for quicker scans.
 
-A saved device is listed under its saved name, and shows Awake on the Wake tab when the last scan found it. A device no scan found before is marked New until you next open the app.
+A saved device is listed under its saved name, and shows Awake on the Wake tab when the last scan found it. A device no scan of the same network found before is marked New until you next open the app; each network (told apart by its router) keeps its own list, so devices from home don't show as New at work.
 
-The wake list is kept in `App/MiniRadar/devices.json`, Settings in `settings.json` beside it, and the devices earlier scans found (MAC addresses only, at most 512) in `seen.json`.
+The wake list is kept in `App/MiniRadar/devices.json`, Settings in `settings.json` beside it, and the devices earlier scans found (MAC addresses only, at most 512 for each of the last 16 networks) in `seen.json`.
 
 ## Privacy
 

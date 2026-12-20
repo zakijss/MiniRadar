@@ -38,9 +38,9 @@ type app struct {
 	devices []Device
 	note    string // a one-off message in the subtitle, until the next press
 
-	known    map[string]bool // MACs found before this session, upper case
-	seen     []string        // seen.json
-	recorded *Scan           // the last scan added to seen.json
+	known    map[string]map[string]bool // by network, MACs found before this session, upper case
+	seen     []seenNet                  // seen.json
+	recorded *Scan                      // the last scan added to seen.json
 
 	// the saved device last woken, and whether it has answered since
 	wakeMAC    string
@@ -65,10 +65,7 @@ func main() {
 	a := &app{scr: scr, input: ui.Input(), dir: appdir.Dir(), changed: make(chan struct{}, 1)}
 	a.cfg = loadSettings(a.dir)
 	a.seen = loadSeen(a.dir)
-	a.known = make(map[string]bool, len(a.seen))
-	for _, m := range a.seen {
-		a.known[m] = true
-	}
+	a.known = knownMACs(a.seen)
 	defer func() {
 		if a.cancel != nil {
 			a.cancel()
