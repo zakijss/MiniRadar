@@ -462,6 +462,11 @@ func detailItems(h Host, p Progress) []ui.Item {
 		return v
 	}
 	items := []ui.Item{val("IP address", h.Addr.String()), val("MAC address", unknown(h.MAC)), val("Maker", unknown(h.Vendor))}
+	if privateMAC(h.MAC) {
+		items[1].Sub = "Private, random address"
+		items[2].Detail = "Not known"
+		items[2].Sub = "A private MAC hides it"
+	}
 	if h.Name != "" {
 		items = append(items, val("Name", h.Name+" ("+h.NameFrom+")"))
 	}

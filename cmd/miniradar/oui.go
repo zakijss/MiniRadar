@@ -66,6 +66,13 @@ func Vendor(mac net.HardwareAddr) string {
 	return ""
 }
 
+// privateMAC reports whether a MAC address is locally administered: made
+// up by the device (a phone's random address) rather than its maker's.
+func privateMAC(mac string) bool {
+	m, err := ParseMAC(mac)
+	return err == nil && m[0]&0x02 != 0
+}
+
 // vendorOf is Vendor for a MAC address written as text.
 func vendorOf(mac string) string {
 	m, err := ParseMAC(mac)

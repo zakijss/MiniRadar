@@ -325,3 +325,19 @@ func TestVendorTable(t *testing.T) {
 		}
 	}
 }
+
+// A locally administered MAC is shown as private, with its maker unknown.
+func TestPrivateMAC(t *testing.T) {
+	for mac, want := range map[string]bool{"DA:A1:19:00:00:01": true, "02:42:AC:11:00:02": true, "3C:7C:3F:12:AB:9E": false, "": false} {
+		if privateMAC(mac) != want {
+			t.Errorf("%q private = %v", mac, !want)
+		}
+	}
+	items := detailItems(Host{Addr: netip.MustParseAddr("192.168.1.41"), MAC: "DA:A1:19:00:00:01", Vendor: "Private MAC"}, Progress{Phase: phaseDone})
+	if items[1].Sub == "" || items[2].Detail != "Not known" {
+		t.Errorf("MAC %+v, maker %+v", items[1], items[2])
+	}
+	if items := detailItems(Host{MAC: "3C:7C:3F:12:AB:9E", Vendor: "ASUSTek"}, Progress{Phase: phaseDone}); items[1].Sub != "" || items[2].Detail != "ASUSTek" {
+		t.Errorf("a maker's MAC: %+v %+v", items[1], items[2])
+	}
+}
