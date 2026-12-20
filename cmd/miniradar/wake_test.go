@@ -4,6 +4,8 @@ import (
 	"context"
 	"net"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -57,7 +59,7 @@ func TestWatchWake(t *testing.T) {
 func TestWakeCheckGivesUp(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if wakeCheck(ctx, netip.MustParseAddr("127.0.0.1"), []int{1}, time.Millisecond) {
+	if wakeCheck(ctx, netip.MustParseAddr("127.0.0.1"), "", "lo", []int{1}, time.Millisecond) {
 		t.Error("answered after the wait ended")
 	}
 	a := &app{wakeCancel: func() {}, wakeMAC: "3C:7C:3F:12:AB:9E"}
@@ -89,5 +91,42 @@ func TestSelectionFollowsDrawnRows(t *testing.T) {
 func TestDeviceName(t *testing.T) {
 	if deviceName(Device{MAC: "3C:7C:3F:12:AB:9E"}) != "3C:7C:3F:12:AB:9E" || deviceName(Device{Name: "PC", MAC: "x"}) != "PC" {
 		t.Error("deviceName")
+	}
+}
+
+// A device that ignores pings and connections is awake once it answers
+// ARP, but an entry left from before it slept doesn't count until the
+// table has lost it.
+func TestWakeCheckARP(t *testing.T) {
+	arp := filepath.Join(t.TempDir(), "arp")
+	old := arpPath
+	arpPath = arp
+	t.Cleanup(func() { arpPath = old })
+	table := func(flags string) {
+		t.Helper()
+		b := "IP address       HW type     Flags       HW address            Mask     Device\n" +
+			"192.0.2.12       0x1         " + flags + "         3c:7c:3f:12:ab:9e     *        wlan0\n"
+		if err := os.WriteFile(arp, []byte(b), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	addr, mac := netip.MustParseAddr("192.0.2.12"), "3C:7C:3F:12:AB:9E"
+	check := func(wait time.Duration) bool {
+		ctx, cancel := context.WithTimeout(context.Background(), wait)
+		defer cancel()
+		return wakeCheck(ctx, addr, mac, "wlan0", nil, 10*time.Millisecond)
+	}
+
+	table("0x2") // complete from the start: maybe from before it slept
+	if check(100 * time.Millisecond) {
+		t.Error("an old ARP entry counted as awake")
+	}
+	table("0x0") // asleep: no answer
+	done := make(chan bool)
+	go func() { done <- check(3 * time.Second) }()
+	time.Sleep(100 * time.Millisecond)
+	table("0x2") // it answered
+	if !<-done {
+		t.Error("an ARP answer after the wake-up didn't count")
 	}
 }

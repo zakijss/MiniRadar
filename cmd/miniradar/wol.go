@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/zakijss/minideck/atomicfile"
@@ -138,9 +139,10 @@ func saveDevices(dir string, ds []Device) error {
 }
 
 // After a wake-up, the device is watched at the address a scan last saw it
-// at: one connection to each of awakePorts every wakeEvery, for at most
-// wakeWait. Accepted or refused, any answer means it is up. Only one
-// address on the Miyoo's own network is ever probed.
+// at: a ping and one connection to each of awakePorts every wakeEvery, for
+// at most wakeWait. A ping reply, or a connection accepted or refused,
+// means it is up; so does an ARP answer from its MAC (see wakeCheck). Only
+// one address on the Miyoo's own network is ever probed.
 var (
 	awakePorts = []int{22, 80, 445, 3389, 5900}
 	wakeEvery  = 3 * time.Second
@@ -154,15 +156,39 @@ const (
 	wakeNoAnswer = "No answer"
 )
 
-// wakeCheck probes addr until it answers (true) or ctx ends (false).
-func wakeCheck(ctx context.Context, addr netip.Addr, ports []int, every time.Duration) bool {
+// wakeCheck probes addr until it answers (true) or ctx ends (false). The
+// probes make the kernel ARP for addr; an answer from mac counts only
+// after the ARP table on iface has lacked it during the watch, since an
+// entry from before the device slept can linger.
+func wakeCheck(ctx context.Context, addr netip.Addr, mac, iface string, ports []int, every time.Duration) bool {
 	t := time.NewTicker(every)
 	defer t.Stop()
+	gone := false
 	for {
-		for _, p := range ports {
-			if up, _ := probe(ctx, addr, p, portTimeout); up {
-				return true
+		var pinged atomic.Bool
+		// nil without a raw socket (not root): then TCP and ARP alone
+		pg := startPing([]netip.Addr{addr}, func(a netip.Addr) {
+			if a == addr {
+				pinged.Store(true)
 			}
+		})
+		up := false
+		for _, p := range ports {
+			if up, _ = probe(ctx, addr, p, portTimeout); up {
+				break
+			}
+		}
+		if pg != nil {
+			pg.stop()
+		}
+		if up || pinged.Load() {
+			return true
+		}
+		switch got := readARP(iface)[addr]; {
+		case got == "":
+			gone = true
+		case gone && strings.EqualFold(got, mac):
+			return true
 		}
 		select {
 		case <-ctx.Done():
@@ -187,7 +213,7 @@ func (a *app) watchWake(sub Subnet, d Device) {
 	ctx, cancel := context.WithTimeout(context.Background(), wakeWait)
 	res := make(chan bool, 1)
 	a.wakeState, a.wakeRes, a.wakeCancel = wakeWaiting, res, cancel
-	go func() { res <- wakeCheck(ctx, ip, awakePorts, wakeEvery) }()
+	go func() { res <- wakeCheck(ctx, ip, d.MAC, sub.Iface, awakePorts, wakeEvery) }()
 }
 
 // woke records the watch's answer; a device that came up is saved as seen.
