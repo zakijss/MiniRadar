@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/zakijss/minideck/analytics"
 	"github.com/zakijss/minideck/appdir"
 	"github.com/zakijss/minideck/ui"
 	"github.com/zakijss/minideck/version"
@@ -48,6 +49,9 @@ type app struct {
 	wakeCancel context.CancelFunc
 }
 
+// appName is the app's name in usage data (see minideck/analytics).
+const appName = "MiniRadar"
+
 func main() {
 	version.Flag("miniradar")
 	version.Note("miniradar")
@@ -56,6 +60,8 @@ func main() {
 		log.Fatal(err)
 	}
 	defer scr.Close()
+	analytics.Start(appName)
+	defer analytics.Close()
 	a := &app{scr: scr, input: ui.Input(), dir: appdir.Dir(), changed: make(chan struct{}, 1)}
 	a.cfg = loadSettings(a.dir)
 	a.seen = loadSeen(a.dir)
@@ -76,6 +82,7 @@ func main() {
 		scr.Notice(a.input, "Saved devices unreadable", err.Error()+"\n\nFix devices.json in the app's folder first: saving a device now replaces it.")
 	}
 	a.startScan()
+	scr.AskAnalytics(a.input, appName)
 	a.run()
 }
 
@@ -122,6 +129,11 @@ func (a *app) run() {
 	defer a.recordSeen() // a scan that ended just before B is kept too
 	for {
 		a.recordSeen()
+		if a.wake {
+			analytics.Screen("Wake")
+		} else {
+			analytics.Screen("Devices")
+		}
 		if a.wake {
 			a.drawWake()
 		} else {

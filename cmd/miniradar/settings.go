@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/zakijss/minideck/analytics"
 	"github.com/zakijss/minideck/atomicfile"
 	"github.com/zakijss/minideck/ui"
 )
@@ -112,6 +113,7 @@ const (
 	rowSort = iota + 1
 	rowPorts
 	rowLook
+	rowUsage
 )
 
 // settingsItems is the Settings list.
@@ -130,7 +132,9 @@ func settingsItems(s Settings) []ui.Item {
 	}
 	look := ui.AppearanceItem()
 	look.Value = rowLook
-	return []ui.Item{sortRow, ports, look}
+	usage := ui.AnalyticsItem(appName)
+	usage.Value = rowUsage
+	return []ui.Item{sortRow, ports, look, usage}
 }
 
 // step moves the setting on row by step (1 or -1).
@@ -149,6 +153,7 @@ func (s *Settings) step(row, step int) {
 // setting, which is saved at once. A port change applies from the next
 // scan.
 func (a *app) settings() {
+	analytics.Screen("Settings")
 	var l ui.List
 	for {
 		l.Items = settingsItems(a.cfg)
@@ -177,6 +182,12 @@ func (a *app) settings() {
 			continue
 		}
 		row, _ := l.Items[l.Sel].Value.(int)
+		if row == rowUsage {
+			if ev.Button == ui.A {
+				s.Analytics(a.input, appName)
+			}
+			continue
+		}
 		if row == rowLook {
 			if ev.Button == ui.A {
 				s.Appearance(a.input)

@@ -28,6 +28,10 @@ A saved device is listed under its saved name, and shows Awake on the Wake tab w
 
 The wake list is kept in `App/MiniRadar/devices.json`, Settings in `settings.json` beside it, and the devices earlier scans found (MAC addresses only, at most 512) in `seen.json`.
 
+## Privacy
+
+Usage data is off unless you turn it on: MiniRadar asks once on first run, and **Settings > Usage data** changes it later. When on, it sends a random install ID (shared by the MiniDeck apps on the card), the app's name and version, the device model and Onion version, and which screens you open and for how long. It never sends the devices it finds, their names or addresses. The server takes your country from the request and does not store your IP address. The data passes through Cloudflare on its way to the developer's server.
+
 ## Building
 
 ```sh
