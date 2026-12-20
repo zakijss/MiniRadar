@@ -401,7 +401,7 @@ func (a *app) details(addr netip.Addr) {
 	for {
 		h, _ := a.host(addr)
 		p := a.scan.Progress()
-		hints := []ui.Hint{{Button: "Y", Label: "Save for Wake"}, {Button: "B", Label: "Back"}}
+		hints := []ui.Hint{{Button: "Y", Label: "Save for Wake"}, {Button: "X", Label: "QR code"}, {Button: "B", Label: "Back"}}
 		if h.MAC == "" || h.Self {
 			hints = hints[1:]
 		}
@@ -440,6 +440,8 @@ func (a *app) details(addr netip.Addr) {
 				if h.MAC != "" && !h.Self {
 					a.saveHost(h)
 				}
+			case ui.X:
+				a.showQR(h)
 			default:
 				l.Handle(ev)
 			}

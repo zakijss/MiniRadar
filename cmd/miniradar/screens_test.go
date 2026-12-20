@@ -59,6 +59,10 @@ func TestScreens(t *testing.T) {
 	shot("scanning", &app{scan: scan(phaseFind, 120)}, (*app).drawHosts)
 	shot("device", &app{scan: scan(phaseDone, 0)}, func(a *app) { a.details(netip.MustParseAddr("192.168.1.20")) })
 	shot("settings", &app{cfg: Settings{Sort: "name"}}, (*app).settings)
+	shot("device-qr", &app{scan: scan(phaseDone, 0)}, func(a *app) {
+		h, _ := a.host(netip.MustParseAddr("192.168.1.20"))
+		a.showQR(h)
+	})
 	shot("device-noports", &app{scan: scan(phaseDone, 0)}, func(a *app) {
 		a.scan.prog.SkipPorts = true
 		a.details(netip.MustParseAddr("192.168.1.41"))
@@ -68,4 +72,32 @@ func TestScreens(t *testing.T) {
 	shot("wake-waking", &app{wake: true, wakeMAC: "3C:7C:3F:12:AB:9E", wakeState: wakeWaiting,
 		devices: []Device{{Name: "Gaming PC", MAC: "3C:7C:3F:12:AB:9E", Seen: time.Now().Add(-5 * time.Hour)}, {MAC: "00:11:32:AA:BB:CC"}}}, (*app).drawWake)
 	shot("wake", &app{wake: true, scan: scan(phaseDone, 0), devices: []Device{{Name: "Gaming PC", MAC: "3C:7C:3F:12:AB:9E"}, {Name: "NAS", MAC: "B8:27:EB:01:02:03"}}}, (*app).drawWake)
+}
+
+// A device's QR code opens its web page when it serves one, else holds
+// its address; X on the details shows it and B goes back to them.
+func TestQR(t *testing.T) {
+	h := Host{Addr: netip.MustParseAddr("192.168.1.20")}
+	if qrText(h) != "192.168.1.20" {
+		t.Errorf("no web port: %q", qrText(h))
+	}
+	h.Ports = []int{22, 443}
+	if qrText(h) != "https://192.168.1.20/" {
+		t.Errorf("443: %q", qrText(h))
+	}
+	h.Ports = []int{80, 443}
+	if qrText(h) != "http://192.168.1.20/" {
+		t.Errorf("80: %q", qrText(h))
+	}
+	scr, _ := lookScreen(t)
+	sub, _ := newSubnet("wlan0", netip.MustParseAddr("192.168.1.27"), 24, nil)
+	s := NewScan(sub, func() {})
+	s.update(h.Addr, func(*Host) {})
+	s.prog.Phase = phaseDone
+	in := presses(ui.X, ui.B, ui.B)
+	a := &app{scr: scr, sub: sub, scan: s, input: in, changed: make(chan struct{}, 1)}
+	a.details(h.Addr)
+	if len(in) != 0 {
+		t.Errorf("%d presses left: X or B didn't do their part", len(in))
+	}
 }
