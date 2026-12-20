@@ -114,6 +114,7 @@ const (
 	rowPorts
 	rowLook
 	rowUsage
+	rowAbout
 )
 
 // settingsItems is the Settings list.
@@ -134,7 +135,9 @@ func settingsItems(s Settings) []ui.Item {
 	look.Value = rowLook
 	usage := ui.AnalyticsItem(appName)
 	usage.Value = rowUsage
-	return []ui.Item{sortRow, ports, look, usage}
+	about := ui.AboutItem(appName)
+	about.Value = rowAbout
+	return []ui.Item{sortRow, ports, about, look, usage}
 }
 
 // step moves the setting on row by step (1 or -1).
@@ -182,6 +185,12 @@ func (a *app) settings() {
 			continue
 		}
 		row, _ := l.Items[l.Sel].Value.(int)
+		if row == rowAbout {
+			if ev.Button == ui.A {
+				s.About(a.input, appName)
+			}
+			continue
+		}
 		if row == rowUsage {
 			if ev.Button == ui.A {
 				s.Analytics(a.input, appName)

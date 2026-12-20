@@ -62,7 +62,7 @@ func TestSettingsStep(t *testing.T) {
 		t.Error("ports still off")
 	}
 	items := settingsItems(Settings{Sort: "name"})
-	if items[0].Detail != "Name" || items[1].Detail != "On" || items[2].Label != "Appearance" || items[3].Label != "Usage data" {
+	if items[0].Detail != "Name" || items[1].Detail != "On" || items[2].Label != "About" || items[3].Label != "Appearance" || items[4].Label != "Usage data" {
 		t.Errorf("rows: %+v", items)
 	}
 }
